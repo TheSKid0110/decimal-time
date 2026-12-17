@@ -1,0 +1,179 @@
+#define USER extern "ASM"("win64","user32.dll")
+#define GDI extern "ASM"("win64","gdi32.dll")
+extern "ASM"("win64","kernel32.dll") void* GetModuleHandleA(const char* name);
+USER long DefWindowProcA(void* w,unsigned int msg,unsigned long wp,long lp);
+USER void* LoadCursorA(void* instance,const char* name);
+USER unsigned short RegisterClassA(void* wc);
+
+@layout("win64")
+struct WindowClass {
+    unsigned int style;
+    long(void*,unsigned int,unsigned long,long)* proc;
+    int classExtra;
+    int windowExtra;
+    void* instance;
+    void* icon;
+    void* cursor;
+    void* background;
+    const char* menu;
+    const char* name;
+};
+USER void* CreateWindowExA(int ex, const char* cls, const char* title, int style,
+    int x,int y,int w,int h,void* parent,void* menu,void* instance,void* param);
+USER int AdjustWindowRect(int* rect,int style,int menu);
+USER int IsWindow(void* w);
+USER int DestroyWindow(void* w);
+USER void* GetDC(void* w);
+USER int ReleaseDC(void* w,void* dc);
+USER long SetTimer(void* w,long id,int ms,void* callback);
+USER int GetMessageA(void* msg,void* w,int lo,int hi);
+USER long DispatchMessageA(void* msg);
+GDI void* CreateCompatibleDC(void* dc);
+GDI void* CreateCompatibleBitmap(void* dc,int w,int h);
+GDI void* SelectObject(void* dc,void* obj);
+GDI int DeleteObject(void* obj);
+GDI int DeleteDC(void* dc);
+GDI int SetStretchBltMode(void* dc,int mode);
+GDI int StretchBlt(void* dst,int x,int y,int w,int h,void* src,
+    int sx,int sy,int sw,int sh,int op);
+GDI void* GetStockObject(int id);
+GDI void* CreatePen(int style,int width,int color);
+GDI void* CreateSolidBrush(int color);
+GDI int MoveToEx(void* dc,int x,int y,void* old);
+GDI int LineTo(void* dc,int x,int y);
+GDI int Ellipse(void* dc,int l,int t,int r,int b);
+GDI int Rectangle(void* dc,int l,int t,int r,int b);
+GDI void* CreateFontA(int h,int w,int e,int o,int weight,int i,int u,int s,
+    int charset,int outp,int clip,int quality,int pitch,const char* name);
+GDI int SetTextAlign(void* dc,int align);
+GDI int SetTextColor(void* dc,int color);
+GDI int SetBkMode(void* dc,int mode);
+GDI int TextOutA(void* dc,int x,int y,const char* text,int n);
+extern "ASM"("win64","kernel32.dll") void GetLocalTime(unsigned short* t);
+extern "ASM"("win64","msvcrt.dll") double sin(double a);
+extern "ASM"("win64","msvcrt.dll") double cos(double a);
+
+// Draw at twice the window resolution. Windows colors use 0xBBGGRR.
+#define C 560
+#define TAU 6.283185307179586
+#define INK 0x241B11
+#define FACE 0x34271B
+#define IVORY 0xDAEFFA
+#define ORANGE 0x457CFF
+#define MINT 0xCEDC81
+
+void disk(void* d,int radius,int color) {
+    void* old = SelectObject(d,CreateSolidBrush(color));
+    Ellipse(d,C-radius,C-radius,C+radius,C+radius);
+    DeleteObject(SelectObject(d,old));
+}
+
+void stroke(void* d,double angle,int start,int end,int width,int color) {
+    double x = sin(angle);
+    double y = -cos(angle);
+    void* old = SelectObject(d,CreatePen(0,width,color));
+    MoveToEx(d,C+(int)(x*start),C+(int)(y*start),nullptr);
+    LineTo(d,C+(int)(x*end),C+(int)(y*end));
+    DeleteObject(SelectObject(d,old));
+}
+
+void label(void* d,int x,int y,int size,int color,const char* text,int n) {
+    void* font = CreateFontA(-size,0,0,0,600,0,0,0,1,0,0,4,0,&"Segoe UI");
+    void* old = SelectObject(d,font);
+    SetTextColor(d,color);
+    TextOutA(d,x,y,text,n);
+    DeleteObject(SelectObject(d,old));
+}
+
+void draw(void* d) {
+    unsigned short t[8];
+    GetLocalTime(&t);
+    int ms = (((int)t[4]*60+t[5])*60+t[6])*1000+t[7];
+    int ticks = ms / 864;
+
+    void* brush = SelectObject(d,CreateSolidBrush(INK));
+    Rectangle(d,-2,-2,1122,1250);
+    DeleteObject(SelectObject(d,brush));
+    disk(d,526,0x594634);
+    disk(d,522,FACE);
+    SetBkMode(d,1);
+    SetTextAlign(d,6);
+
+    for (int i=0; i<100; i++) {
+        double a = TAU*i/100.0;
+        if (i%10 == 0) {
+            stroke(d,a,453,499,10,ORANGE);
+            char digit = (char)('0'+i/10);
+            label(d,C+(int)(sin(a)*393),C-(int)(cos(a)*393)-52,
+                  78,IVORY,&digit,1);
+        } else {
+            stroke(d,a, i%5 == 0 ? 465 : 480,499,4,0xA6947D);
+        }
+    }
+
+    label(d,C,330,26,MINT,&"D E C I M A L",13);
+    char readout[] = "0:00:00";
+    readout[0] = (char)('0'+ticks/10000);
+    readout[2] = (char)('0'+ticks/1000%10);
+    readout[3] = (char)('0'+ticks/100%10);
+    readout[5] = (char)('0'+ticks/10%10);
+    readout[6] = (char)('0'+ticks%10);
+    label(d,C,1104,68,MINT,&readout,7);
+
+    stroke(d,TAU*ms/86400000.0,-32,243,30,IVORY);
+    stroke(d,TAU*(ms%8640000)/8640000.0,-44,346,18,MINT);
+    stroke(d,TAU*(ms%86400)/86400.0,-85,447,5,ORANGE);
+    disk(d,23,ORANGE);
+    disk(d,10,INK);
+}
+
+int main() {
+    // Let Windows handle title-bar hit testing, dragging and system buttons.
+    WindowClass wc;
+    wc.style = 0;
+    wc.proc = &DefWindowProcA;
+    wc.classExtra = 0;
+    wc.windowExtra = 0;
+    wc.instance = GetModuleHandleA(nullptr);
+    wc.icon = nullptr;
+    wc.cursor = LoadCursorA(nullptr,(const char*)32512);
+    wc.background = nullptr;
+    wc.menu = nullptr;
+    wc.name = &"OrderDecimalClock";
+    if (!RegisterClassA(&wc)) return 4;
+    int style = 0x10CA0000;
+    int rect[4] = {0,0,560,624};
+    AdjustWindowRect(&rect,style,0);
+    void* w = CreateWindowExA(0,wc.name,&"Decimal time",style,100,80,
+        rect[2]-rect[0],rect[3]-rect[1],nullptr,nullptr,wc.instance,nullptr);
+    if (!w) return 1;
+
+    void* screen = GetDC(w);
+    void* d = CreateCompatibleDC(screen);
+    void* bitmap = CreateCompatibleBitmap(screen,1120,1248);
+    ReleaseDC(w,screen);
+    if (!d || !bitmap) return 2;
+    void* old = SelectObject(d,bitmap);
+    SelectObject(d,GetStockObject(8)); // NULL_PEN
+    if (!SetTimer(w,1,50,nullptr)) return 3;
+
+    long msg[6];
+    while (GetMessageA(&msg,nullptr,0,0)>0) {
+        int kind = (int)msg[1];
+        DispatchMessageA(&msg);
+        if (!IsWindow(w)) break;
+        if (kind == 0x113 || kind == 0x0F) {
+            draw(d);
+            screen = GetDC(w);
+            SetStretchBltMode(screen,4);
+            StretchBlt(screen,0,0,560,624,d,0,0,1120,1248,0xCC0020);
+            ReleaseDC(w,screen);
+        }
+    }
+    SelectObject(d,old);
+    DeleteObject(bitmap);
+    DeleteDC(d);
+    if (IsWindow(w)) DestroyWindow(w);
+    return 0;
+}
+
